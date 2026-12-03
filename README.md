@@ -35,6 +35,9 @@ The Raspberry Pi sends a pulse-width-encoded signal to the motor controller on t
    ssh <hostname>@ip-address>
    ```
    Once the remote connection is established, Connect the AC power supply to the treadmill and run the control code. Review the control code and hardware assumptions before connecting the Pi to the controller.
+   ```
+   python3 treadmill_control.py
+   ```
 
 ## Reverse Engineering Signal Protocol
 
