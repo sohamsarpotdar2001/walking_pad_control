@@ -102,10 +102,14 @@ class TreadmillControl:
         sleep(1)
 
         # Startup sequence
-        for x in range(0, 100, 50):
-            base_level = x / 100.0
-            self._transmit_frame(base_level)
-            print(f"Current level is {base_level}")
+        for x in range(0.0, 0.5):
+            for pulse in self._get_var_pulses(x): pulse()
+            self.pause()
+            for pulse in self._get_var_pulses(x + 0.5): pulse()
+            self.pause()
+            for _ in range(2):
+                for pulse in self._const_pulses: pulse()
+                self.pause()
 
         last_printed_speed = None
 
