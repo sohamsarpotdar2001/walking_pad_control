@@ -1,123 +1,154 @@
-from gpiozero import DigitalOutputDevice, Button
-from time import sleep
+from gpiozero import DigitalOutputDevice
+from time import sleep, perf_counter
 import threading
 import sys
 
-class treadmill_control():
-	def __init__(self):
-		self.ser = DigitalOutputDevice(14)
-		self.logic = {'0' : self.long_pulse , '1' : self.short_pulse}  # 001=1 and 011=0, bit0 = [0.0016,0.0032], bit1 = [0.0032,0.0016]
-		self.const_signalbin = '1001100000000'
-		self.l = 1
 
-	def short_pulse(self):
-		self.ser.off()
-		sleep(0.0032)
-		self.ser.on()
-		sleep(0.0016)
-	
-	def long_pulse(self):
-		self.ser.off()
-		sleep(0.0016)
-		self.ser.on()
-		sleep(0.0032)
-		
-	def var_signal(self,level):	
-		if self.l >= 0 and self.l <= 8.0:
-			self.speed = self.l
-			integer = float(level) * 10	
-			binary = '101010' + '0' * (7 - len(format(int(integer),'b'))) + format(int(integer),'b')
-			for x in range(len(binary)):
-				self.logic[binary[x]]()
-			
-	def pause(self):
-		self.ser.off()
-		sleep(0.0368)
-	
-	def const_signal(self):
-		for x in range(len(self.const_signalbin)):
-			self.logic[self.const_signalbin[x]]()
+class TreadmillControl:
+    # Protocol timing constants (in seconds)
+    SHORT_LOW = 0.0032
+    SHORT_HIGH = 0.0016
+    LONG_LOW = 0.0016
+    LONG_HIGH = 0.0032
+    PAUSE_TIME = 0.0368
 
-	def user_input(self):
-		while True:
-			try:
-				self.l = float(input())
-			except ValueError:
-				print("Not a valid number")
+    MIN_LEVEL = 0.0
+    MAX_LEVEL = 8.0
 
-	def input_thread(self):
-		self.t = threading.Thread(target=self.user_input)
-		self.t.daemon = True
-		self.t.start()
+    def __init__(self, pin: int = 14):
+        self.ser = DigitalOutputDevice(pin)
+        self._lock = threading.Lock()
+        self._target_level = 1.0
+        self._current_speed = 0.0
+        self._signal_cache = {}
 
-	def run(self):
-		self.ser.off()
-		sleep(1)
-		for x in range(0,100,50):	
-			self.var_signal(x/100)
-			self.pause()
-			self.var_signal((x/100) + 0.5)
-			self.pause()
-			self.const_signal()
-			self.pause()
-			self.const_signal()
-			self.pause()
-			print(f"Current level is {x/100}")
-		while True:	
-			if self.l >= 0 and self.l <= 8.0:
-				self.var_signal(self.l)
-				self.pause()
-				self.var_signal(self.l)
-				self.pause()
-				self.const_signal()
-				self.pause()
-				self.const_signal()
-				self.pause()
-				print(f"Current level is {self.l}")
-			else: 
-				print("You have entered a level which the Treadmill cannot reach(Max is 8)")
-				while self.l > 8.0 or self.l < 0:
-					self.var_signal(self.speed)
-					self.pause()
-					self.var_signal(self.speed)
-					self.pause()
-					self.const_signal()
-					self.pause()
-					self.const_signal()
-					self.pause()
-					print(f"Running at {self.speed}")
+        # Pre-compile the constant signal into a list of direct method calls
+        const_bin = '1001100000000'
+        self._const_pulses = self._compile_pulses(const_bin)
 
-	def stop(self):
-		print("Stopping the Treadmill")
-		if self.l >= 0 and self.l <= 8.0:
-			for x in range(1,int(self.l) + 1,1):	
-				self.var_signal(self.l - float(x))
-				self.pause()
-				self.var_signal(self.l - float(x))
-				self.pause()
-				self.const_signal()
-				self.pause()
-				self.const_signal()
-				self.pause()
-				print(f"Current level is {self.l - float(x)}")
-		else:
-			for x in range(1,int(self.speed) + 1,1):	
-				self.var_signal(self.speed - float(x))
-				self.pause()
-				self.var_signal(self.speed - float(x))
-				self.pause()
-				self.const_signal()
-				self.pause()
-				self.const_signal()
-				self.pause()
-				print(f"Current level is {self.speed - float(x)}")
-		print("Treadmill has stopped")
+    @staticmethod
+    def _precise_sleep(duration: float):
+        """Hybrid sleep to minimize OS scheduler jitter on millisecond pulses."""
+        end_time = perf_counter() + duration
+        # Sleep normally if duration is > 2ms, leaving 1.5ms for high-precision spin
+        if duration > 0.002:
+            sleep(duration - 0.0015)
+        while perf_counter() < end_time:
+            pass
 
-try:
-	if __name__ == "__main__":
-		drive = treadmill_control()
-		drive.input_thread()
-		drive.run()
-except KeyboardInterrupt:
-	drive.stop()
-	sys.exit()
+    def short_pulse(self):
+        self.ser.off()
+        self._precise_sleep(self.SHORT_LOW)
+        self.ser.on()
+        self._precise_sleep(self.SHORT_HIGH)
+
+    def long_pulse(self):
+        self.ser.off()
+        self._precise_sleep(self.LONG_LOW)
+        self.ser.on()
+        self._precise_sleep(self.LONG_HIGH)
+
+    def pause(self):
+        self.ser.off()
+        self._precise_sleep(self.PAUSE_TIME)
+
+    def _compile_pulses(self, binary_str: str) -> list:
+        """Converts a binary string into a list of bound pulse methods."""
+        logic_map = {'0': self.long_pulse, '1': self.short_pulse}
+        return [logic_map[bit] for bit in binary_str]
+
+    def _get_var_pulses(self, level: float) -> list:
+        """Builds and caches the pulse list for a given speed level."""
+        level_int = int(round(level * 10))
+        if level_int not in self._signal_cache:
+            # Format as 7-bit zero-padded binary string (e.g., 15 -> '0001111')
+            binary_str = f"101010{level_int:07b}"
+            self._signal_cache[level_int] = self._compile_pulses(binary_str)
+        return self._signal_cache[level_int]
+
+    def _transmit_frame(self, level: float):
+        """Sends one complete protocol frame (2x variable signal, 2x constant signal)."""
+        var_pulses = self._get_var_pulses(level)
+
+        for _ in range(2):
+            for pulse in var_pulses:
+                pulse()
+            self.pause()
+
+        for _ in range(2):
+            for pulse in self._const_pulses:
+                pulse()
+            self.pause()
+
+    def _input_worker(self):
+        """Background thread to read and validate user speed inputs."""
+        while True:
+            try:
+                val = float(input())
+                if self.MIN_LEVEL <= val <= self.MAX_LEVEL:
+                    with self._lock:
+                        self._target_level = val
+                else:
+                    print(f"Invalid level: Max is {self.MAX_LEVEL}, Min is {self.MIN_LEVEL}")
+            except ValueError:
+                print("Not a valid number")
+            except EOFError:
+                break
+
+    def start_input_thread(self):
+        t = threading.Thread(target=self._input_worker, daemon=True)
+        t.start()
+
+    def run(self):
+        self.ser.off()
+        sleep(1)
+
+        # Startup ramp sequence
+        for x in range(0, 100, 50):
+            base_level = x / 100.0
+            self._transmit_frame(base_level)
+            print(f"Current level is {base_level}")
+
+        last_printed_speed = None
+
+        # Main control loop
+        while True:
+            with self._lock:
+                self._current_speed = self._target_level
+
+            self._transmit_frame(self._current_speed)
+
+            # Only print to console when speed changes to avoid I/O blocking in the loop
+            if self._current_speed != last_printed_speed:
+                print(f"Current level is {self._current_speed}")
+                last_printed_speed = self._current_speed
+
+    def stop(self):
+        print("\nStopping the Treadmill...")
+        with self._lock:
+            speed = self._current_speed
+
+        # Gradually step down speed in 1.0 increments
+        steps = int(speed)
+        for step in range(1, steps + 1):
+            next_speed = max(0.0, speed - step)
+            self._transmit_frame(next_speed)
+            print(f"Current level is {next_speed:.1f}")
+
+        # Ensure final zero command is sent
+        if speed > 0:
+            self._transmit_frame(0.0)
+
+        self.ser.off()
+        self.ser.close()
+        print("Treadmill has stopped")
+
+
+if __name__ == "__main__":
+    drive = TreadmillControl(pin=14)
+    try:
+        drive.start_input_thread()
+        drive.run()
+    except KeyboardInterrupt:
+        drive.stop()
+        sys.exit(0)
