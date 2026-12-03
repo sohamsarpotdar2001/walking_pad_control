@@ -8,7 +8,7 @@ A Raspberry Pi based project for closed-loop feedback control of a Reach walking
 
 The Reach walking pad uses a 2 HP permanent-magnet DC motor and an MC2 v3.1 motor controller. Its original display board communicates speed and mode commands to the controller, while receiving feedback. This project explores replacing that display board with a Raspberry Pi to enable programmable, terminal-based control.
 
-The Raspberry Pi sends a pulse-width-encoded signal to the motor controller on the GPIO 14 as the signal and GPIO 15 receives the feedback from encoder. The display board shows the speed on the LED screen and transmits a PWM signal to the motor driver via the SEND pin. Additionally, it receives a feedback signal from the motor driver through the REV pin when the motor is operational. This feedback is crucial for maintaining consistent motor performance and preventing overheating or other potential issues.
+The Raspberry Pi sends a pulse-width-encoded signal to the motor controller on the GPIO 17 as the signal and GPIO 4 receives the feedback from encoder. The display board shows the speed on the LED screen and transmits a PWM signal to the motor driver via the SEND pin. Additionally, it receives a feedback signal from the motor driver through the REV pin when the motor is operational. This feedback is crucial for maintaining consistent motor performance and preventing overheating or other potential issues.
 
 <img width="850" height="500" alt="Treadmill-control-architecture" src="https://github.com/user-attachments/assets/8ce09adf-15bf-4b8a-9d8e-cc9e49ed036f" />
 
@@ -28,7 +28,7 @@ The Raspberry Pi sends a pulse-width-encoded signal to the motor controller on t
 
 2. **Raspberry Pi setup** - Install RPi imager on your pc, insert the microSD card and Flash the latest raspbian OS for your board. While flashing the OS, edit the default settings to add a hostname, user login credentials, wireless LAN details to auto-connect on boot and Enable SSH for remote connections. Connect the RPi power supply and the flashed microSD card and power on.
 
-3. **Pin Connections** - Connect the RPi GPIO 14 to SEND pin on the motor driver, GPIO15 to the REV pin and GND to GND. Connect GPIO 13 and GPIO 16 to the encoder signal wires. The Encoder can be powered separately or even through the RPi power and GND pins.
+3. **Pin Connections** - Connect the RPi GPIO 17 to SEND pin on the motor driver, GPIO 4 to the REV pin and GND to GND. Connect GPIO 27 and GPIO 22 to the encoder signal wires A and B respectively. The Encoder can be powered separately or even through the RPi power and GND pins.
 
 4. **Run the controller** - Connect your pc to the same network and run `ping <hostname>.local` with your RPi hostname to get the ip address of your RPi. Establish a remote connection with SSH by running
    ```
