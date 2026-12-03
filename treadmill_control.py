@@ -58,10 +58,8 @@ class TreadmillControl:
         return [logic_map[bit] for bit in binary_str]
 
     def _get_var_pulses(self, level: float) -> list:
-        """Builds and caches the pulse list for a given speed level."""
         level_int = int(round(level * 10))
         if level_int not in self._signal_cache:
-            # Format as 7-bit zero-padded binary string (e.g., 15 -> '0001111')
             binary_str = f"101010{level_int:07b}"
             self._signal_cache[level_int] = self._compile_pulses(binary_str)
         return self._signal_cache[level_int]
@@ -103,7 +101,7 @@ class TreadmillControl:
         self.ser.off()
         sleep(1)
 
-        # Startup ramp sequence
+        # Startup sequence
         for x in range(0, 100, 50):
             base_level = x / 100.0
             self._transmit_frame(base_level)
